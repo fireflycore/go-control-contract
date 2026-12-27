@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "agent_run_id": "run-01",
+  "session_id": "example-only",
+  "app_id": "orders-app",
+  "app_instance_id": "orders-01",
+  "slot_generation": 7,
+  "grace_period": "20s"
+}
