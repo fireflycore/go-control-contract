@@ -8,9 +8,7 @@ import (
 )
 
 func TestExternalApproval(t *testing.T) {
-	cap := sample()
-	raw, _ := cap.Marshal()
-	cap, _ = ParseCapability(raw, Digest(raw), cap.Binding)
+	binding := sample()
 	scope := Scope{
 		Env:       "prod",
 		Cluster:   "a",
@@ -31,9 +29,10 @@ func TestExternalApproval(t *testing.T) {
 		FullMethod: read,
 	}
 	approval := Approval{
-		Binding:         cap.Binding,
-		Digest:          Digest(raw),
+		Binding:         binding,
+		Digest:          binding.Digest(),
 		InternalMethods: []string{},
+		Signatures:      map[string]string{read: Digest([]byte(read)), write: Digest([]byte(write))},
 		External:        []Entry{http, rpc},
 	}
 	r := Release{
@@ -47,7 +46,7 @@ func TestExternalApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	v, err := ParseRelease(b, Digest(b), scope)
-	if err != nil || v.Services[0].Check(cap) != nil || len(v.Services[0].InternalMethods) != 0 {
+	if err != nil || v.Services[0].CheckBinding(binding.Bytes()) != nil || len(v.Services[0].InternalMethods) != 0 {
 		t.Fatal(v, err)
 	}
 	slices.Reverse(approval.External)
@@ -67,7 +66,7 @@ func TestExternalApproval(t *testing.T) {
 		"scope",
 		"missing",
 		"extra",
-		"endpoint",
+		"binding",
 		"rewrite",
 	} {
 		t.Run(field, func(t *testing.T) {
@@ -79,11 +78,11 @@ func TestExternalApproval(t *testing.T) {
 			case "host":
 				a.External[0].Host = "*"
 			case "path":
-				a.External[0].Path = "/orders/{other}"
+				a.External[0].Path = "/orders/{bad/path}"
 			case "verb":
-				a.External[0].Verb = "POST"
+				a.External[0].Verb = "invalid"
 			case "method":
-				a.External[0].FullMethod = write
+				a.External[0].FullMethod = "/bad/"
 			case "rpc":
 				a.External[1].FullMethod = "/foo/Other"
 			case "duplicate":
@@ -111,15 +110,8 @@ func TestExternalApproval(t *testing.T) {
 				bad.Descriptor = nil
 			case "extra":
 				a.External = nil
-			case "endpoint":
-				c := cap
-				c.Methods = nil
-				c.HTTPRoutes = nil
-				c.EndpointOnly = true
-				if a.Check(c) == nil {
-					t.Fatal("endpoint granted")
-				}
-				return
+			case "binding":
+				a.Digest = Digest(nil)
 			case "rewrite":
 				data := bytes.Replace(b, []byte(`"host"`), []byte(`"strip_prefix":true,"host"`), 1)
 				if _, err := ParseRelease(data, Digest(data), scope); err == nil {
@@ -127,7 +119,7 @@ func TestExternalApproval(t *testing.T) {
 				}
 				return
 			}
-			if _, err := bad.Marshal(); err == nil && a.Check(cap) == nil {
+			if _, err := bad.Marshal(); err == nil {
 				t.Fatal("accepted", bad)
 			}
 		})

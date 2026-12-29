@@ -5,8 +5,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/fireflycore/go-control-contract/routing"
 )
 
 func fixture[T any](t *testing.T, name string) T {
@@ -39,12 +37,8 @@ func TestManagementFixtures(t *testing.T) {
 	if n.Version != Version || hello.Session != n.Session || q.Header != n.Header || d.Header != q.Header || x.Header != q.Header || n.Validate() != nil || q.NodeKey != n.Key() || d.Key() != n.Key() || x.Key() != n.Key() || d.Validate() != nil || x.Validate() != nil {
 		t.Fatal("fixture mismatch")
 	}
-	raw, err := os.ReadFile("../routing/testdata/orders.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := routing.ParseCapability(raw, n.CapabilityDigest, n.Binding()); err != nil {
-		t.Fatal(err)
+	if n.BindingDigest != n.Binding().Digest() || len(n.Methods) != 2 {
+		t.Fatal("invalid registration evidence")
 	}
 	s := LocalService{
 		Node:           n.ServiceNode,

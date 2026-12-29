@@ -1,1 +1,1 @@
-{"version":2,"binding":{"app_id":"authz-app","service_name":"authz","protocol":"grpc","dns":"authz.demo.svc.cluster.local","logical_port":9091},"endpoint_only":true,"methods":[],"http_routes":[]}
+{"app_id":"authz-app","service_name":"authz","protocol":"grpc","dns":"authz.demo.svc.cluster.local","logical_port":9091}

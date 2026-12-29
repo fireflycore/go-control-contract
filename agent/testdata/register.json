@@ -26,9 +26,19 @@
   "managed_port": 0,
   "dns": "orders.demo.svc.cluster.local",
   "run_date": "2026-12-26T00:00:00Z",
-  "capability_digest": "b0de56f7d7323b11e2acc4d3259d741e9fcb3d819bbb3601d05fa9f353b40ed7",
+  "binding_digest": "48a7a9071fa65aa039a75332e16c00acccd9ebeb443d52b5cced4baf1dfdef1b",
   "health_check": {
     "enabled": true,
     "mode": "tcp"
-  }
+  },
+  "methods": [
+    {
+      "path": "/shop.v1.Order/Create",
+      "signature": "483937be815dacf039e765f1bcfdc1e428165eead7129dfea11190b937e96019"
+    },
+    {
+      "path": "/shop.v1.Order/Read",
+      "signature": "151b3139776ebd88bf928adc2a4ebe61b65cdf1c20deadfb121186ad0a815a1f"
+    }
+  ]
 }

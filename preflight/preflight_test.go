@@ -77,35 +77,25 @@ func withdrawalInput(t *testing.T) Input {
 		Sidecar: d,
 		Gateway: d,
 	}
-	cap := routing.Capability{
-		Version: 2,
-		Binding: routing.Binding{
-			Service:  "orders",
-			AppId:    "app",
-			DNS:      "orders.svc",
-			Port:     9000,
-			Protocol: "grpc",
-		},
-		Methods: []routing.Method{
-			{
-				FullMethod: "/orders.Item/Get",
-			},
-		},
-		HTTPRoutes: []routing.HTTPRoute{},
+	binding := routing.Binding{
+		Service:  "orders",
+		AppId:    "app",
+		DNS:      "orders.svc",
+		Port:     9000,
+		Protocol: "grpc",
 	}
-	raw, err := cap.Marshal()
-	if err != nil {
-		t.Fatal(err)
-	}
+	raw := binding.Bytes()
 	digest := routing.Digest(raw)
 	r := routing.Release{
-		Version: 2,
-		Scope:   s,
+		Descriptor: &routing.DescriptorRef{Ref: "s3://descriptor/demo/v1.0.0.pb", SHA256: routing.Digest(nil)},
+		Version:    2,
+		Scope:      s,
 		Services: []routing.Approval{
 			{
-				Binding:         cap.Binding,
+				Binding:         binding,
 				Digest:          digest,
 				InternalMethods: []string{"/orders.Item/Get"},
+				Signatures:      map[string]string{"/orders.Item/Get": routing.Digest(nil)},
 			},
 		},
 	}
@@ -124,7 +114,7 @@ func withdrawalInput(t *testing.T) Input {
 					Generation:    3,
 					ReleaseDigest: routing.Digest(data),
 				},
-				Capabilities: map[string][]byte{
+				Bindings: map[string][]byte{
 					digest: raw,
 				},
 			},
@@ -132,12 +122,12 @@ func withdrawalInput(t *testing.T) Input {
 	}
 }
 
-func TestPreflightBindsCapabilitiesAndSubscriptions(t *testing.T) {
+func TestPreflightChecksBindingsAndSubscriptions(t *testing.T) {
 	in := withdrawalInput(t)
 	plan := in.Plan
 	ns := &in.Namespaces[0]
 	digest := ns.Release.Services[0].Digest
-	raw := ns.Capabilities[digest]
+	raw := ns.Bindings[digest]
 	if err := in.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -151,11 +141,11 @@ func TestPreflightBindsCapabilitiesAndSubscriptions(t *testing.T) {
 		t.Fatal("missing internal subscriber")
 	}
 	in.Plan = plan
-	ns.Capabilities[digest] = []byte("{}")
+	ns.Bindings[digest] = []byte("{}")
 	if in.Validate() == nil {
-		t.Fatal("damaged capability")
+		t.Fatal("damaged binding")
 	}
-	ns.Capabilities[digest] = raw
+	ns.Bindings[digest] = raw
 	ns.Release.Services[0].InternalMethods = []string{}
 	if in.Validate() == nil {
 		t.Fatal("damaged release")
@@ -166,6 +156,15 @@ func TestPreflightBindsCapabilitiesAndSubscriptions(t *testing.T) {
 func TestCompilerHandle(t *testing.T) {
 	in := withdrawalInput(t)
 	in.Plan.Gateway.Namespaces = []string{"auth"}
+	ns := &in.Namespaces[0]
+	ns.Release.Descriptor = nil
+	ns.Release.Services[0].Signatures = nil
+	ns.Release.Services[0].InternalMethods = []string{}
+	canonical, err := ns.Release.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns.Active.ReleaseDigest = routing.Digest(canonical)
 	raw, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)
@@ -248,6 +247,16 @@ func TestProviderAvailability(t *testing.T) {
 	}
 	in.Plan.Sidecar.Provider = provider
 	in.Plan.Gateway.Provider = provider
+	if in.Validate() == nil {
+		t.Fatal("authorization provider accepted business methods")
+	}
+	ns.Release.Services[0].InternalMethods = []string{}
+	ns.Release.Services[0].Signatures = nil
+	raw, err := ns.Release.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ns.Active.ReleaseDigest = routing.Digest(raw)
 	if err := in.Validate(); err != nil {
 		t.Fatalf("纯撤权不应依赖健康端点 %v", err)
 	}

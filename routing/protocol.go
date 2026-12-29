@@ -10,11 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
-	"strings"
 )
 
-// Version 标识当前路由能力和发布清单的编码版本。
+// Version 标识当前路由发布清单的编码版本。
 const Version = 2
 
 // Scope 限定一份生效指针能够影响的部署范围。
@@ -41,15 +39,7 @@ type Binding struct {
 	Port int `json:"logical_port"`
 }
 
-// Method 描述制品实际提供的一个 gRPC 方法。
-type Method struct {
-	// 包含服务全名的完整方法路径。
-	FullMethod string `json:"full_method"`
-	// 由方法声明提供的幂等性信息，不自动开启重试。
-	Idempotent bool `json:"idempotent"`
-}
-
-// HTTPRoute 记录制品具备的 HTTP 映射能力，不代表已批准对外开放。
+// HTTPRoute 记录描述文件中的 HTTP 映射，不代表已批准对外开放。
 type HTTPRoute struct {
 	// 映射接受的 HTTP 动词。
 	Verb string `json:"http_method"`
@@ -59,31 +49,19 @@ type HTTPRoute struct {
 	FullMethod string `json:"full_method,omitempty"`
 }
 
-// Capability 记录发布范围内已绑定逻辑服务身份的能力。
-type Capability struct {
-	// 能力制品协议版本。
-	Version int `json:"version"`
-	// 由发布方根据部署配置确定的服务身份。
-	Binding Binding `json:"binding"`
-	// 仅提供端点，不声明业务方法或 HTTP 映射。
-	EndpointOnly bool `json:"endpoint_only"`
-	// 构建提供的完整 gRPC 方法列表。
-	Methods []Method `json:"methods"`
-	// 制品提供的 HTTP 映射列表。
-	HTTPRoutes []HTTPRoute `json:"http_routes"`
-}
-
 // Approval 分别记录内部方法授权和外部入口授权。
-// 能力中列出的 HTTP 映射不会自动获得任一方向的访问权限。
+// 协议中声明的 HTTP 映射不会自动获得任一方向的访问权限。
 type Approval struct {
-	// 与批准能力完全相同的服务身份。
+	// 发布方核准的服务身份。
 	Binding Binding `json:"binding"`
-	// 已绑定服务身份的能力对象摘要，供部署独立下发。
-	Digest string `json:"capability_digest"`
+	// 预置的逻辑服务身份摘要，与实例版本无关。
+	Digest string `json:"binding_digest"`
 	// 允许在内部投递的完整方法路径。
 	InternalMethods []string `json:"internal_methods"`
 	// 独立批准的外部入口集合。
 	External []Entry `json:"external,omitempty"`
+	// 由发布工具从整仓 Descriptor 提取的获批方法签名。
+	Signatures map[string]string `json:"signatures,omitempty"`
 }
 
 // Release 定义一个发布范围内完整的服务授权集合。
@@ -94,7 +72,7 @@ type Release struct {
 	Scope Scope `json:"scope"`
 	// 每个逻辑服务至多一份有效授权。
 	Services []Approval `json:"services"`
-	// 存在 HTTP 转码入口时必须提供的描述文件引用。
+	// 固定本命名空间的完整协议版本。
 	Descriptor *DescriptorRef `json:"descriptor,omitempty"`
 }
 
@@ -190,8 +168,11 @@ func (r Release) validate() error {
 	prev := ""
 	for _, a := range r.Services {
 		b := a.Binding
-		if !b.Valid() || !ValidDigest(a.Digest) || prev >= b.Service || domains[b.DNS] || a.InternalMethods == nil {
+		if !b.Valid() || a.Digest != b.Digest() || prev >= b.Service || domains[b.DNS] || a.InternalMethods == nil {
 			return fmt.Errorf("invalid, duplicate or unordered binding for %q", b.Service)
+		}
+		if err := a.CheckSignatures(); err != nil {
+			return err
 		}
 		prev = b.Service
 		domains[b.DNS] = true
@@ -220,79 +201,4 @@ func ParseRelease(data []byte, want string, scope Scope) (Release, error) {
 		return Release{}, err
 	}
 	return r, nil
-}
-
-// validate 先验证发布身份，再按构建时的协议检查方法和映射。
-func (c Capability) validate() error {
-	if !c.Binding.Valid() {
-		return errors.New("invalid capability binding")
-	}
-	return c.BuildCapability().validate()
-}
-
-// BuildCapability 提取可跨部署复用的能力，保留上游协议。
-func (c Capability) BuildCapability() BuildCapability {
-	return BuildCapability{
-		Version:      c.Version,
-		Protocol:     c.Binding.Protocol,
-		EndpointOnly: c.EndpointOnly,
-		Methods:      c.Methods,
-		HTTPRoutes:   c.HTTPRoutes,
-	}
-}
-
-// ParseCapability 核对原始摘要、逻辑绑定和方法集合。
-func ParseCapability(data []byte, want string, binding Binding) (Capability, error) {
-	var c Capability
-	if !ValidDigest(want) {
-		return c, errors.New("invalid capability digest")
-	}
-	if err := decode(data, want, &c); err != nil {
-		return Capability{}, err
-	}
-	if c.Binding != binding {
-		return Capability{}, errors.New("capability binding mismatch")
-	}
-	if err := c.validate(); err != nil {
-		return Capability{}, err
-	}
-	return c, nil
-}
-
-// hasMethod 在已经按完整路径排序的能力中查找精确方法。
-func (c Capability) hasMethod(path string) bool {
-	_, ok := slices.BinarySearchFunc(c.Methods, path, func(m Method, target string) int {
-		return strings.Compare(m.FullMethod, target)
-	})
-	return ok
-}
-
-// Check 核对审批与已解析能力的绑定、内部方法和外部入口。
-// 读取制品时应先用 ParseCapability 核验摘要和排序。
-func (a Approval) Check(c Capability) error {
-	if a.Binding != c.Binding {
-		return errors.New("approval binding mismatch")
-	}
-	for _, m := range a.InternalMethods {
-		if !c.hasMethod(m) {
-			return fmt.Errorf("undeclared method %q", m)
-		}
-	}
-	for _, e := range a.External {
-		if !e.Valid(c.Binding.Protocol) {
-			return fmt.Errorf("invalid external grant: %+v", e)
-		}
-		if e.Verb == "" {
-			if !c.hasMethod(e.FullMethod) {
-				return fmt.Errorf("undeclared external method %q", e.FullMethod)
-			}
-		} else if !slices.Contains(c.HTTPRoutes, HTTPRoute{
-			Verb:       e.Verb,
-			Path:       e.Path,
-			FullMethod: e.FullMethod,
-		}) {
-			return fmt.Errorf("undeclared external mapping: %+v", e)
-		}
-	}
-	return nil
 }

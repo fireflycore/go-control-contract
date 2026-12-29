@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -311,7 +313,7 @@ func (s LocalService) Key() NodeKey {
 
 // Application 只包含登记所需的应用和实例信息，省略业务配置中的密钥。
 type Application struct {
-	// 与能力绑定核对的应用标识。
+	// 与部署绑定核对的应用标识。
 	Id string `json:"id"`
 	// 实例所属的部署环境。
 	Env string `json:"env"`
@@ -348,7 +350,7 @@ type ServiceNode struct {
 	// 逻辑服务身份和实例权重。
 	Service Service `json:"service"`
 
-	// 与构建能力一致的上游协议，支持 grpc 和 http。
+	// 与部署身份一致的上游协议，支持 grpc 和 http。
 	Protocol string `json:"protocol"`
 	// ServerPort 表示当前实例真实业务监听端口，Envoy EDS endpoint 使用该端口转发。
 	ServerPort uint `json:"server_port"`
@@ -360,8 +362,10 @@ type ServiceNode struct {
 	// 实例启动时间，重放时保持不变。
 	RunDate string `json:"run_date"`
 
-	// 部署方独立提供的已绑定能力摘要。
-	CapabilityDigest string `json:"capability_digest"`
+	// 由 SDK 从服务身份计算，代理另行核验预置身份。
+	BindingDigest string `json:"binding_digest"`
+	// 本次进程启动后实际注册的方法，授权端点为空。
+	Methods []routing.RPC `json:"methods,omitempty"`
 	// HealthCheck 表示业务侧为当前实例覆盖的主动探测配置。
 	HealthCheck HealthCheckConfig `json:"health_check"`
 }
@@ -389,8 +393,11 @@ func (n ServiceNode) Validate() error {
 	if n.ManagedPort > 65535 {
 		return fmt.Errorf("managed_port is invalid: %d", n.ManagedPort)
 	}
-	if !routing.ValidDigest(n.CapabilityDigest) {
-		return errors.New("invalid capability_digest")
+	if !routing.ValidDigest(n.BindingDigest) {
+		return errors.New("invalid binding_digest")
+	}
+	if err := routing.ValidateRPCs(n.Methods); err != nil {
+		return err
 	}
 	return n.HealthCheck.Validate()
 }
@@ -461,6 +468,7 @@ func (n ServiceNode) validateBinding() error {
 
 // Clone 复制探测配置，防止调用方在登记后修改它。
 func (n ServiceNode) Clone() ServiceNode {
+	n.Methods = slices.Clone(n.Methods)
 	if n.HealthCheck.Enabled != nil {
 		enabled := *n.HealthCheck.Enabled
 		n.HealthCheck.Enabled = &enabled
@@ -470,12 +478,5 @@ func (n ServiceNode) Clone() ServiceNode {
 
 // Equal 比较完整登记内容，避免把身份变更误判为重放。
 func (n ServiceNode) Equal(other ServiceNode) bool {
-	a := n.HealthCheck.Enabled
-	b := other.HealthCheck.Enabled
-	if (a == nil) != (b == nil) || a != nil && *a != *b {
-		return false
-	}
-	n.HealthCheck.Enabled = nil
-	other.HealthCheck.Enabled = nil
-	return n == other
+	return reflect.DeepEqual(n, other)
 }

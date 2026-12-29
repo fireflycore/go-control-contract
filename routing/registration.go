@@ -18,7 +18,7 @@ type Registration struct {
 	Port int
 	// 含集群标识的 Consul 标签。
 	Tags []string
-	// 承载实例身份、能力摘要及接管代次的登记元数据。
+	// 承载实例身份、身份摘要及接管代次的登记元数据。
 	Meta map[string]string
 	// 节点及服务级健康检查，必须包含 TCP 和租约检查。
 	Checks []Check
@@ -84,7 +84,7 @@ func (s Registration) LogicalPort(scope Scope, b Binding) (int, bool) {
 	return port, cluster && serviceCheck
 }
 
-// Matches 核对完整发布身份、端口、能力摘要以及同一实例的 TCP 与租约检查。
+// Matches 核对完整发布身份、端口、身份摘要以及同一实例的 TCP 与租约检查。
 func (s Registration) Matches(scope Scope, b Binding, digest string) bool {
 	port, ok := s.LogicalPort(scope, b)
 	if !ok || port != b.Port || !ValidDigest(digest) {
@@ -97,7 +97,7 @@ func (s Registration) Matches(scope Scope, b Binding, digest string) bool {
 	run := m["agent_run_id"]
 	if err != nil || managed < 0 || managed > 65535 || strconv.Itoa(managed) != m["managed_port"] ||
 		strconv.Itoa(weight) != m["weight"] || weight < 1 || weight > 65535 || gen == 0 || strconv.FormatUint(gen, 10) != m["slot_generation"] ||
-		!ValidSegment(run) || m["app_instance_id"] != s.Id || m["dns"] != b.DNS || m["protocol"] != b.Protocol || m["capability_digest"] != digest {
+		!ValidSegment(run) || m["app_instance_id"] != s.Id || m["dns"] != b.DNS || m["protocol"] != b.Protocol || m["binding_digest"] != digest {
 		return false
 	}
 	for _, k := range []string{"agent_id", "app_name", "version", "kernel_language", "kernel_version"} {
@@ -118,5 +118,9 @@ func (s Registration) Matches(scope Scope, b Binding, digest string) bool {
 			lease = true
 		}
 	}
-	return tcp && lease
+	if !tcp || !lease {
+		return false
+	}
+	_, err = Registered(s.Tags)
+	return err == nil
 }

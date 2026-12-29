@@ -23,7 +23,7 @@ type Entry struct {
 // MaxDescriptorBytes 限制单份 Protobuf 描述文件的原始字节数，发布和网关读取时均须核对。
 const MaxDescriptorBytes = 100 << 20
 
-// DescriptorRef 锁定一个命名空间转码所用的描述文件。
+// DescriptorRef 锁定命名空间内获批 RPC 和转码所用的描述文件。
 type DescriptorRef struct {
 	// 带命名空间和版本的 S3 对象地址。
 	Ref string `json:"ref"`
@@ -137,6 +137,7 @@ func (r Release) validateEntries() error {
 	groups := map[[2]string][]source{}
 	needsDescriptor := false
 	for _, a := range r.Services {
+		needsDescriptor = needsDescriptor || len(a.InternalMethods) > 0
 		for i, e := range a.External {
 			if !e.Valid(a.Binding.Protocol) || i > 0 && compareEntry(a.External[i-1], e) >= 0 {
 				return fmt.Errorf("invalid, duplicate or unordered external grant for %s: %+v", a.Binding.Service, e)
@@ -152,11 +153,11 @@ func (r Release) validateEntries() error {
 				service: a.Binding.Service,
 				path:    path,
 			})
-			needsDescriptor = needsDescriptor || e.Verb != "" && e.FullMethod != ""
+			needsDescriptor = needsDescriptor || e.FullMethod != ""
 		}
 	}
-	if needsDescriptor != (r.Descriptor != nil) || r.Descriptor != nil && !r.Descriptor.Valid(r.Scope.Namespace) {
-		return fmt.Errorf("expected one versioned namespace descriptor and SHA-256 exactly when transcoding")
+	if needsDescriptor && r.Descriptor == nil || r.Descriptor != nil && !r.Descriptor.Valid(r.Scope.Namespace) {
+		return fmt.Errorf("expected one versioned namespace descriptor and SHA-256 for gRPC grants")
 	}
 	return nil
 }

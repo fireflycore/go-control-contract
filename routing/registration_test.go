@@ -9,7 +9,7 @@ func TestRegistrationEligibility(t *testing.T) {
 		Cluster:   "cluster-a",
 		Namespace: "demo",
 	}
-	b := sample().Binding
+	b := sample()
 	digest := Digest([]byte("orders"))
 	r := Registration{
 		Id:      "orders-01",
@@ -18,24 +18,24 @@ func TestRegistrationEligibility(t *testing.T) {
 		Port:    19090,
 		Tags:    []string{"cluster=cluster-a"},
 		Meta: map[string]string{
-			"app_id":            b.AppId,
-			"app_instance_id":   "orders-01",
-			"app_name":          "orders",
-			"agent_id":          "agent-a",
-			"agent_run_id":      "run-01",
-			"slot_generation":   "7",
-			"version":           "v1",
-			"kernel_language":   "go",
-			"kernel_version":    "v1",
-			"env":               scope.Env,
-			"namespace":         scope.Namespace,
-			"protocol":          b.Protocol,
-			"dns":               b.DNS,
-			"service_port":      "9090",
-			"server_port":       "19090",
-			"managed_port":      "0",
-			"weight":            "100",
-			"capability_digest": digest,
+			"app_id":          b.AppId,
+			"app_instance_id": "orders-01",
+			"app_name":        "orders",
+			"agent_id":        "agent-a",
+			"agent_run_id":    "run-01",
+			"slot_generation": "7",
+			"version":         "v1",
+			"kernel_language": "go",
+			"kernel_version":  "v1",
+			"env":             scope.Env,
+			"namespace":       scope.Namespace,
+			"protocol":        b.Protocol,
+			"dns":             b.DNS,
+			"service_port":    "9090",
+			"server_port":     "19090",
+			"managed_port":    "0",
+			"weight":          "100",
+			"binding_digest":  digest,
 		},
 		Checks: []Check{
 			{
@@ -59,20 +59,20 @@ func TestRegistrationEligibility(t *testing.T) {
 	}
 	r.Meta["service_port"] = "9090"
 	for key, invalid := range map[string]string{
-		"app_id":            "other",
-		"app_instance_id":   "orders-02",
-		"agent_id":          " ",
-		"namespace":         "other",
-		"env":               "dev",
-		"dns":               "other.demo.svc.cluster.local",
-		"protocol":          "http",
-		"server_port":       "9090",
-		"service_port":      "09090",
-		"managed_port":      "65536",
-		"weight":            "0",
-		"capability_digest": Digest(nil),
-		"agent_run_id":      "run-02",
-		"slot_generation":   "8",
+		"app_id":          "other",
+		"app_instance_id": "orders-02",
+		"agent_id":        " ",
+		"namespace":       "other",
+		"env":             "dev",
+		"dns":             "other.demo.svc.cluster.local",
+		"protocol":        "http",
+		"server_port":     "9090",
+		"service_port":    "09090",
+		"managed_port":    "65536",
+		"weight":          "0",
+		"binding_digest":  Digest(nil),
+		"agent_run_id":    "run-02",
+		"slot_generation": "8",
 	} {
 		valid := r.Meta[key]
 		r.Meta[key] = invalid

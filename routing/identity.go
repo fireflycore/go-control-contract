@@ -3,7 +3,7 @@ package routing
 import "strings"
 
 // ServiceIdentity 保存发布和登记共用的逻辑服务身份。
-// 实例的监听端口、分流权重和进程标识不参与能力绑定。
+// 实例的监听端口、分流权重和进程标识不参与部署身份计算。
 type ServiceIdentity struct {
 	// 发布范围内唯一的逻辑服务名。
 	Name string `json:"name"`

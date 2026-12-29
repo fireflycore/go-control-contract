@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 
+	"github.com/fireflycore/go-control-contract/descriptor"
 	"github.com/fireflycore/go-control-contract/routing"
 )
 
@@ -62,8 +64,8 @@ type Namespace struct {
 	Active routing.Active
 	// 与指针摘要匹配的清单。
 	Release routing.Release
-	// 以摘要索引的原始能力制品。
-	Capabilities map[string][]byte
+	// 以摘要索引的预置身份原文。
+	Bindings map[string][]byte
 	// 按逻辑服务名分组的健康登记。
 	Endpoints map[string][]routing.Registration
 	// 私有临时文件的路径，网关还会校验文件内容。
@@ -76,7 +78,7 @@ type Input struct {
 	Plan Plan
 	// 准备变更的唯一发布范围。
 	Target routing.Scope
-	// 本次变更只撤权，允许缺少健康实例。
+	// 本次变更未新增投递目标，允许缺少健康实例。
 	Withdrawal bool
 	// 本轮实际参与编译的发布范围。
 	Namespaces []Namespace
@@ -138,19 +140,15 @@ func (in Input) Validate() error {
 		}
 		for _, a := range n.Release.Services {
 			b := a.Binding
-			c, err := routing.ParseCapability(n.Capabilities[a.Digest], a.Digest, b)
-			if err != nil {
-				return fmt.Errorf("%s.%s: %w", b.Service, ns, err)
-			}
-			if err = a.Check(c); err != nil {
+			if err := a.CheckBinding(n.Bindings[a.Digest]); err != nil {
 				return err
 			}
 			if s == in.Target && (!side && len(a.InternalMethods) > 0 || !gate && len(a.External) > 0) {
 				return fmt.Errorf("no subscribed compiler for grants on %s.%s", b.Service, ns)
 			}
 			if provider.Matches(ns, a) {
-				if b.Protocol != "grpc" || len(a.External) > 0 {
-					return fmt.Errorf("invalid or externally exposed authorization provider %s.%s", b.Service, ns)
+				if b.Protocol != "grpc" || len(a.External) > 0 || len(a.InternalMethods) > 0 {
+					return fmt.Errorf("invalid authorization provider or business grant on %s.%s", b.Service, ns)
 				}
 				found = true
 				if !in.Withdrawal && len(n.Endpoints[b.Service]) == 0 {
@@ -229,6 +227,11 @@ func (c Compiler) Handle(action string, input io.Reader, output io.Writer) error
 		if err = in.Validate(); err != nil {
 			return err
 		}
+		for _, ns := range in.Namespaces {
+			if err = ns.VerifyDescriptor(); err != nil {
+				return err
+			}
+		}
 		if err = c.Compile(in); err != nil {
 			return err
 		}
@@ -242,4 +245,26 @@ func (c Compiler) Handle(action string, input io.Reader, output io.Writer) error
 // Equal 比较部署范围、订阅列表和授权服务，防止预检中途换配置。
 func (d Deployment) Equal(other Deployment) bool {
 	return d.Env == other.Env && d.Cluster == other.Cluster && d.Datacenter == other.Datacenter && d.Provider == other.Provider && slices.Equal(d.Namespaces, other.Namespaces)
+}
+
+// VerifyDescriptor 独立复算本次获批方法的签名和 HTTP 映射，不接受实例提供的发布信息。
+func (n Namespace) VerifyDescriptor() error {
+	pin := n.Release.Descriptor
+	if pin == nil {
+		return nil
+	}
+	index, err := descriptor.Read(n.DescriptorPath, pin.SHA256)
+	if err != nil {
+		return err
+	}
+	for _, a := range n.Release.Services {
+		signatures, err := index.Signatures(a)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(signatures, a.Signatures) {
+			return fmt.Errorf("descriptor disagrees with %s", a.Binding.Service)
+		}
+	}
+	return nil
 }
