@@ -2,14 +2,14 @@
 
 Firefly CLI、业务 SDK、Sidecar 和 API Gateway 共用的 Go 契约库。模块使用 Go 1.27.3。`routing` 和 `agent` 只依赖标准库，`descriptor` 和 `preflight` 引用 Protobuf 及 Google API 注解。Consul 访问、S3 下载和 xDS 编译由各调用方负责。
 
-## 从协议到实例登记
+## 自动范围的协议与实例登记
 
-1. 协议仓构建整个命名空间的版本化 FileDescriptorSet。发布工具用 [descriptor.Read](descriptor/index.go) 核对原始 SHA-256，解析依赖、完整方法、幂等声明及 HTTP 映射。
-2. 发布方核对环境与命名空间，从 [ServiceIdentity](routing/identity.go) 和应用 ID、上游协议生成部署绑定。`Binding.Digest()` 是其规范字节的 SHA-256。预置 `bindings/<摘要>` 不会授权任何方法。
-3. 实例仅登记服务端实际提供的业务 RPC。SDK 和发布工具均用 [descriptor.Signature](descriptor/schema.go) 计算签名，覆盖方法名、流方向、幂等声明以及请求响应可达的消息和枚举。新增独立方法不改变原签名。字段增删等变化会隔离同名方法，即使变更可被 Protobuf 兼容读取。
-4. 发布清单分别批准 `internal_methods` 与 `external`。`signatures` 仅覆盖获批 RPC 的并集。读取端核验 `ParseActive`、`ParseRelease` 和 `Approval.CheckBinding`，按实例的 `rpc=/package.Service/Method@签名` 标签选择端点。授权端点独立处理。
+1. 业务仓在 `buf generate` 时按自己的 Proto 包生成 [静态方法表](manifest/catalog.go)。插件用 [descriptor.Signature](descriptor/schema.go) 计算包含流方向、幂等声明和可达消息、枚举的方法签名。导入的客户端协议不决定归属。
+2. SDK 按 gRPC 服务端实际注册的方法查表，将 `methods`、`http_routes` 与 AppId、服务身份和 `binding_digest` 一起冻结，重连重放同一份登记。
+3. 两端从同一条健康实例的 [RPC 和 HTTP 标签](routing/manifest.go) 恢复映射。逻辑身份冲突隔离整组，方法签名冲突撤下对应方法，同一方法只保留所有承载实例共同声明的 HTTP 映射。
+4. 协议仓发布的 [Descriptor 指针](routing/current.go) 只引用本命名空间的不可变协议和 SHA-256。仅匹配已登记方法签名和注解的 HTTP 入口可转码。原生 gRPC 独立于协议下载。两类入口均由 Authz 授权。
 
-此次切换保留 `version: 2` 与现有根路径，旧格式不能与新格式混用。部署方须协调更换整组版本。
+未启用自动发现的命名空间继续使用 v2 的 `bindings`、`releases` 和 `active`。下文的联合预检与外部入口审批仅用于该兼容流程。
 
 ## 登记与发现
 

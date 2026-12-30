@@ -362,10 +362,12 @@ type ServiceNode struct {
 	// 实例启动时间，重放时保持不变。
 	RunDate string `json:"run_date"`
 
-	// 由 SDK 从服务身份计算，代理另行核验预置身份。
+	// 由 SDK 从服务身份计算，代理按命名空间的登记模式核验。
 	BindingDigest string `json:"binding_digest"`
 	// 本次进程启动后实际注册的方法，授权端点为空。
 	Methods []routing.RPC `json:"methods,omitempty"`
+	// HTTPRoutes 由对应 RPC 的编译期声明提供。
+	HTTPRoutes []routing.HTTPRoute `json:"http_routes,omitempty"`
 	// HealthCheck 表示业务侧为当前实例覆盖的主动探测配置。
 	HealthCheck HealthCheckConfig `json:"health_check"`
 }
@@ -396,7 +398,10 @@ func (n ServiceNode) Validate() error {
 	if !routing.ValidDigest(n.BindingDigest) {
 		return errors.New("invalid binding_digest")
 	}
-	if err := routing.ValidateRPCs(n.Methods); err != nil {
+	if n.Protocol != "grpc" && (len(n.Methods) > 0 || len(n.HTTPRoutes) > 0) {
+		return errors.New("RPC manifest requires grpc")
+	}
+	if err := routing.ValidateManifest(n.Methods, n.HTTPRoutes); err != nil {
 		return err
 	}
 	return n.HealthCheck.Validate()
@@ -469,6 +474,7 @@ func (n ServiceNode) validateBinding() error {
 // Clone 复制探测配置，防止调用方在登记后修改它。
 func (n ServiceNode) Clone() ServiceNode {
 	n.Methods = slices.Clone(n.Methods)
+	n.HTTPRoutes = slices.Clone(n.HTTPRoutes)
 	if n.HealthCheck.Enabled != nil {
 		enabled := *n.HealthCheck.Enabled
 		n.HealthCheck.Enabled = &enabled

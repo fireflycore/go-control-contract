@@ -42,6 +42,9 @@ func (d DescriptorRef) Valid(namespace string) bool {
 	return ok && ValidSegment(namespace) && ValidDigest(d.SHA256) && len(p) == 3 && validDNS(p[0]) && p[1] == namespace && (versionedPB.MatchString(p[2]) || p[2] == d.SHA256+".pb")
 }
 
+// ValidHost 校验网关的精确域名，拒绝端口、通配符和空标签。
+func ValidHost(host string) bool { return validDNS(host) }
+
 // validDNS 逐段校验域名标签和完整长度。
 func validDNS(host string) bool {
 	if len(host) > 253 {
